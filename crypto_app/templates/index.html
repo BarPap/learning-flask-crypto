@@ -12,6 +12,33 @@
     <div class="container mt-5">
       <h1 class="text-center mb-4">🚀 Crypto Tracker</h1>
 
+      <!-- FORMULARZ DODAWANIA WALUTY -->
+      <div class="card bg-secondary mb-4">
+        <div class="card-body">
+          <form
+            action="{{ url_for('add_crypto') }}"
+            method="POST"
+            class="d-flex gap-2"
+          >
+            <input
+              type="text"
+              name="crypto_id"
+              class="form-control"
+              placeholder="Wpisz ID waluty (np. cardano, polkadot)"
+              required
+            />
+            <input
+              type="text"
+              name="symbol"
+              class="form-control"
+              placeholder="Symbol (np. ADA, DOT)"
+              required
+            />
+            <button type="submit" class="btn btn-success">Dodaj</button>
+          </form>
+        </div>
+      </div>
+
       {% if error %}
       <div class="alert alert-danger">{{ error }}</div>
       {% endif %} {% if cryptos %}
@@ -24,28 +51,44 @@
                 <th>Cena (PLN)</th>
                 <th>Cena (USD)</th>
                 <th>Zmiana 24h (%)</th>
+                <th>Usuń krypto</th>
               </tr>
             </thead>
             <tbody>
               <!-- PĘTLA JINJA2: Generuje wiersz dla każdej waluty w liście 'cryptos' -->
               {% for coin in cryptos %}
-              <tr>
+              <tr id="row-{{ coin.name.lower() }}">
                 <!-- 1. Nazwa waluty -->
-                <td>{{ coin.name }}</td>
+                <td>{{ coin.name }} ({{ coin.symbol }})</td>
 
                 <!-- 2. Ceny -->
                 <!-- Używamy filtra wbudowanego (jeśli nie działa, zrobimy własny w kolejnym kroku) -->
                 <!-- Na razie proste wyświetlanie, żeby nie komplikować -->
-                <td>{{ coin.price_pln }} zł</td>
-                <td>${{ coin.price_usd }}</td>
+                <td id="price-pln-{{ coin.name.lower() }}">
+                  {{ coin.price_pln }} zł
+                </td>
+                <td id="price-usd-{{ coin.name.lower() }}">
+                  ${{ coin.price_usd }}
+                </td>
 
                 <!-- 3. Zmiana 24h z logiką kolorów -->
                 <!-- Sprawdzamy: jeśli zmiana > 0 to zielony, inaczej czerwony -->
                 <td
+                  id="change-{{ coin.name.lower() }}"
                   class="{{ 'text-success' if coin.change_24h > 0 else 'text-danger' }}"
                 >
                   <!-- round(2) zaokrągla do 2 miejsc po przecinku -->
                   {{ coin.change_24h | round(2) }}%
+                </td>
+                <td>
+                  <form
+                    action="{{ url_for('delete_crypto', item_id=coin.id) }}"
+                    method="POST"
+                  >
+                    <button type="submit" class="btn btn-danger btn-sm">
+                      usuń
+                    </button>
+                  </form>
                 </td>
               </tr>
               {% endfor %}
@@ -55,5 +98,127 @@
       </div>
       {% endif %}
     </div>
+
+    <!-- Bootstrap JS (to pewnie już masz) -->
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+
+    <!-- NASZ SKRYPT AKTUALIZUJĄCY (wywalało błąd prawdopodobnie przez zbyt częste api call w darmowej wersji. Niżej jest poprawiona wersja)-->
+    <!-- <script>
+      // Funkcja, która wykonuje "brudną robotę"
+      function updatePrices() {
+        // 1. Fetch: Zapytaj serwer o dane (to jest asynchroniczne!)
+        fetch("/api/prices")
+          .then((response) => response.json()) // Zamień odpowiedź na obiekt JS
+          .then((data) => {
+            // 'data' to teraz ta lista, którą widziałeś w przeglądarce
+
+            // 2. Pętla po każdej walucie z nowych danych
+            data.forEach((coin) => {
+              // Tworzymy klucz, np. 'bitcoin' (małe litery, bo tak zrobiliśmy ID w HTML)
+              let coinId = coin.name.toLowerCase();
+
+              // 3. Znajdź element w HTML i podmień tekst
+
+              // Cena PLN
+              let plnElement = document.getElementById(`price-pln-${coinId}`);
+              if (plnElement) {
+                plnElement.innerText = coin.price_pln + " zł";
+              }
+
+              // Cena USD
+              let usdElement = document.getElementById(`price-usd-${coinId}`);
+              if (usdElement) {
+                usdElement.innerText = "$" + coin.price_usd;
+              }
+
+              // Zmiana 24h (tutaj trudniej, bo trzeba też zmienić kolor!)
+              let changeElement = document.getElementById(`change-${coinId}`);
+              if (changeElement) {
+                changeElement.innerText = coin.change_24h.toFixed(2) + "%";
+
+                // Aktualizacja koloru (klasy CSS)
+                if (coin.change_24h > 0) {
+                  changeElement.className = "text-success";
+                } else {
+                  changeElement.className = "text-danger";
+                }
+              }
+            });
+
+            console.log(
+              "Ceny zaktualizowane! " + new Date().toLocaleTimeString()
+            );
+          })
+          .catch((error) => console.error("Błąd pobierania danych:", error));
+      }
+
+      // 4. Uruchom pętlę czasu: Wykonuj updatePrices co 10000 milisekund (10s)
+      setInterval(updatePrices, 10000);
+    </script> -->
+
+    <script>
+      // Funkcja, która wykonuje "brudną robotę"
+      function updatePrices() {
+        console.log("Pobieram nowe ceny..."); // Loguj, żeby widzieć próbę
+
+        fetch("/api/prices")
+          .then((response) => {
+            // Sprawdźmy status HTTP. Jeśli 429 (Too Many Requests), to nie ma sensu dalej iść
+            if (response.status === 429) {
+              console.warn("Przekroczono limit API CoinGecko. Czekam...");
+              return null; // Przerywamy łańcuch
+            }
+            if (!response.ok) {
+              throw new Error("Błąd sieci: " + response.status);
+            }
+            return response.json();
+          })
+          .then((data) => {
+            // Jeśli przerwano wyżej (null) lub dane to błąd z backendu
+            if (!data || data.error) {
+              console.error(
+                "Serwer zwrócił błąd:",
+                data ? data.error : "Brak danych"
+              );
+              return;
+            }
+
+            // Sprawdź czy to na pewno tablica (lista), a nie dziwny obiekt błędu
+            if (!Array.isArray(data)) {
+              console.error("Otrzymano dziwne dane (nie listę):", data);
+              return;
+            }
+
+            // Dopiero teraz bezpiecznie iterujemy
+            data.forEach((coin) => {
+              if (!coin.name) return; // Jeśli jakiś dziwny wpis nie ma nazwy, pomiń go
+
+              let coinId = coin.name.toLowerCase();
+
+              // ... (reszta kodu bez zmian: pobieranie elementów i podmiana tekstu) ...
+              let plnElement = document.getElementById(`price-pln-${coinId}`);
+              if (plnElement) plnElement.innerText = coin.price_pln + " zł";
+
+              let usdElement = document.getElementById(`price-usd-${coinId}`);
+              if (usdElement) usdElement.innerText = "$" + coin.price_usd;
+
+              let changeElement = document.getElementById(`change-${coinId}`);
+              if (changeElement) {
+                changeElement.innerText = coin.change_24h.toFixed(2) + "%";
+                changeElement.className =
+                  coin.change_24h > 0 ? "text-success" : "text-danger";
+              }
+            });
+
+            console.log(
+              "Ceny zaktualizowane! " + new Date().toLocaleTimeString()
+            );
+          })
+          .catch((error) => console.error("Błąd fetch:", error));
+      }
+
+      // 4. Uruchom pętlę czasu: Wykonuj updatePrices co 10000 milisekund (10s)
+      setInterval(updatePrices, 30000);
+    </script>
   </body>
 </html>
