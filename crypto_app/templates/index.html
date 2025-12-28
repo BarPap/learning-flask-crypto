@@ -9,10 +9,67 @@
     />
   </head>
   <body class="bg-dark text-white">
+    <nav
+      class="navbar navbar-expand-lg navbar-dark bg-dark border-bottom border-secondary mb-4"
+    >
+      <div class="container">
+        <a class="navbar-brand" href="{{ url_for('index') }}"
+          >🚀 Crypto Tracker</a
+        >
+        <h1 class="text-center mb-4">🚀 Crypto Tracker</h1>
+
+<!-- NOWE: Wskaźnik aktualizacji -->
+<p class="text-center text-muted small">
+  Ostatnia aktualizacja: 
+  <span id="update-status" class="fw-bold text-secondary">oczekiwanie...</span>
+</p>
+
+        <div class="d-flex align-items-center gap-3">
+          {% if current_user.is_authenticated %}
+          <span class="text-white-50 small"> {{ current_user.email }} </span>
+          <a
+            href="{{ url_for('logout') }}"
+            class="btn btn-outline-danger btn-sm"
+            
+          >
+            Wyloguj
+          </a>
+          {% else %}
+          <a href="{{ url_for('login') }}" class="btn btn-outline-light btn-sm">
+            Zaloguj
+          </a>
+          <a href="{{ url_for('register') }}" class="btn btn-primary btn-sm">
+            Rejestracja
+          </a>
+          {% endif %}
+        </div>
+      </div>
+    </nav>
     <div class="container mt-5">
+      <!-- OBSŁUGA KOMUNIKATÓW FLASH -->
+      {% with messages = get_flashed_messages(with_categories=true) %} {% if
+      messages %} {% for category, message in messages %}
+      <div
+        class="alert alert-{{ category }} alert-dismissible fade show"
+        role="alert"
+      >
+        {{ message }}
+        <button
+          type="button"
+          class="btn-close"
+          data-bs-dismiss="alert"
+          aria-label="Close"
+        ></button>
+      </div>
+      {% endfor %} {% endif %} {% endwith %}
       <h1 class="text-center mb-4">🚀 Crypto Tracker</h1>
 
-      <!-- FORMULARZ DODAWANIA WALUTY -->
+
+
+
+
+
+      <!-- FORMULARZ DODAWANIA WALUTY (stary, bez flask-wtf. Niżej jest nowa wersja)
       <div class="card bg-secondary mb-4">
         <div class="card-body">
           <form
@@ -37,7 +94,38 @@
             <button type="submit" class="btn btn-success">Dodaj</button>
           </form>
         </div>
-      </div>
+      </div> -->
+
+      <form method="POST" action="{{ url_for('add_crypto')}}">
+        {{ form.hidden_tag() }}
+        
+          <div class="mb-3">
+          {{ form.crypto_id.label(class="form-label") }}
+          {% if form.crypto_id.errors %} {{ form.crypto_id(class="form-control-is-invalid") }}
+          <div class="invalid-feedback">
+            {% for error in form.crypto_id.errors %}
+            <span>{{error}}</span>
+            {% endfor %}
+          </div>
+          {% else %} {{form.crypto_id(class='form-control', placeholder="Wpisz ID waluty (np. cardano, polkadot)" )}} {% endif %}
+
+              
+          <div class="mb-3">
+          {{ form.symbol.label(class="form-label") }} {% if
+          form.symbol.errors %} {{ form.symbol(class="form-control
+          is-invalid") }}
+          <div class="invalid-feedback">
+            {% for error in form.symbol.errors %}
+            <span>{{ error }}</span>
+            {% endfor %}
+          </div>
+          {% else %} {{ form.symbol(class="form-control",placeholder="Symbol (np. ADA, DOT)") }} {% endif %}
+        </div>
+
+        {{ form.submit(class="btn btn-primary") }}
+      </form>
+
+
 
       {% if error %}
       <div class="alert alert-danger">{{ error }}</div>
@@ -155,70 +243,76 @@
       // 4. Uruchom pętlę czasu: Wykonuj updatePrices co 10000 milisekund (10s)
       setInterval(updatePrices, 10000);
     </script> -->
+<script>
+  function updatePrices() {
+    const statusSpan = document.getElementById("update-status");
+    
+    // 1. Sygnalizuj, że coś się dzieje (opcjonalne, ale fajne UX)
+    // statusSpan.style.opacity = "0.5"; 
 
-    <script>
-      // Funkcja, która wykonuje "brudną robotę"
-      function updatePrices() {
-        console.log("Pobieram nowe ceny..."); // Loguj, żeby widzieć próbę
+    console.log("Pobieram nowe ceny...");
 
-        fetch("/api/prices")
-          .then((response) => {
-            // Sprawdźmy status HTTP. Jeśli 429 (Too Many Requests), to nie ma sensu dalej iść
-            if (response.status === 429) {
-              console.warn("Przekroczono limit API CoinGecko. Czekam...");
-              return null; // Przerywamy łańcuch
-            }
-            if (!response.ok) {
-              throw new Error("Błąd sieci: " + response.status);
-            }
-            return response.json();
-          })
-          .then((data) => {
-            // Jeśli przerwano wyżej (null) lub dane to błąd z backendu
-            if (!data || data.error) {
-              console.error(
-                "Serwer zwrócił błąd:",
-                data ? data.error : "Brak danych"
-              );
-              return;
-            }
+    fetch("/api/prices")
+      .then((response) => {
+        // Obsługa błędów HTTP (np. 429 Too Many Requests)
+        if (response.status === 429) {
+            statusSpan.innerText = "Limit API (429)";
+            statusSpan.className = "fw-bold text-warning"; // Żółty ostrzegawczy
+            throw new Error("Przekroczono limit API");
+        }
+        if (!response.ok) {
+            throw new Error("Błąd sieci: " + response.status);
+        }
+        return response.json();
+      })
+      .then((data) => {
+        if (!data || data.error) {
+            // Błąd logiczny z backendu (np. coingecko zwróciło error)
+            statusSpan.innerText = "Błąd danych";
+            statusSpan.className = "fw-bold text-danger";
+            return;
+        }
 
-            // Sprawdź czy to na pewno tablica (lista), a nie dziwny obiekt błędu
-            if (!Array.isArray(data)) {
-              console.error("Otrzymano dziwne dane (nie listę):", data);
-              return;
-            }
+        // --- AKTUALIZACJA DOM (Twoja stara pętla) ---
+        data.forEach((coin) => {
+            if (!coin.name) return;
+            let coinId = coin.name.toLowerCase();
 
-            // Dopiero teraz bezpiecznie iterujemy
-            data.forEach((coin) => {
-              if (!coin.name) return; // Jeśli jakiś dziwny wpis nie ma nazwy, pomiń go
+            let plnElement = document.getElementById(`price-pln-${coinId}`);
+            if (plnElement) plnElement.innerText = coin.price_pln + " zł";
 
-              let coinId = coin.name.toLowerCase();
+            let usdElement = document.getElementById(`price-usd-${coinId}`);
+            if (usdElement) usdElement.innerText = "$" + coin.price_usd;
 
-              // ... (reszta kodu bez zmian: pobieranie elementów i podmiana tekstu) ...
-              let plnElement = document.getElementById(`price-pln-${coinId}`);
-              if (plnElement) plnElement.innerText = coin.price_pln + " zł";
-
-              let usdElement = document.getElementById(`price-usd-${coinId}`);
-              if (usdElement) usdElement.innerText = "$" + coin.price_usd;
-
-              let changeElement = document.getElementById(`change-${coinId}`);
-              if (changeElement) {
+            let changeElement = document.getElementById(`change-${coinId}`);
+            if (changeElement) {
                 changeElement.innerText = coin.change_24h.toFixed(2) + "%";
-                changeElement.className =
-                  coin.change_24h > 0 ? "text-success" : "text-danger";
-              }
-            });
+                changeElement.className = coin.change_24h > 0 ? "text-success" : "text-danger";
+            }
+        });
 
-            console.log(
-              "Ceny zaktualizowane! " + new Date().toLocaleTimeString()
-            );
-          })
-          .catch((error) => console.error("Błąd fetch:", error));
-      }
+        // --- SUKCES! ---
+        // Pokaż aktualną godzinę na zielono
+        const now = new Date().toLocaleTimeString();
+        statusSpan.innerText = now;
+        statusSpan.className = "fw-bold text-success"; // Zielony
+      })
+      .catch((error) => {
+        console.error("Błąd fetch:", error);
+        // --- PORAŻKA! ---
+        // Pokaż błąd na czerwono, ale nie zamazuj godziny, jeśli to tylko chwilowy błąd sieci
+        // Albo po prostu napisz "Błąd połączenia"
+        statusSpan.innerText = "Błąd połączenia";
+        statusSpan.className = "fw-bold text-danger"; // Czerwony
+      });
+  }
 
-      // 4. Uruchom pętlę czasu: Wykonuj updatePrices co 10000 milisekund (10s)
-      setInterval(updatePrices, 30000);
-    </script>
+  // Wywołaj raz od razu po załadowaniu strony (żeby user nie czekał 30s na start)
+  updatePrices();
+
+  // Potem co 30 sekund
+  setInterval(updatePrices, 30000);
+</script>
+
   </body>
 </html>

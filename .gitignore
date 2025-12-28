@@ -1,4 +1,7 @@
 .venv/
 __pycache__/
+instance/
+.pytest_cache/
+.vscode/
 *.pyc
 .DS_Store
